@@ -696,7 +696,9 @@ elif [ "$DRY_RUN" -ne 1 ]; then
     # Repo verbatim = the README (first match, case-insensitive). A repo with no
     # README still cloned fine (real content) — use a placeholder so it isn't
     # misread as a failed fetch and routed to surf.
-    readme=$(find "$CLONE_DIR" -maxdepth 1 -iname 'readme*' 2>/dev/null | head -1)
+    # -type f: a directory such as readme-assets/ also matches the name, and
+    # cat on it aborts the whole ingest.
+    readme=$(find "$CLONE_DIR" -maxdepth 1 -type f -iname 'readme*' 2>/dev/null | head -1)
     if [ -n "$readme" ]; then
       body=$(cat "$readme")
     else
