@@ -16,22 +16,47 @@ call the scripts.
 
 The scripts are NOT on PATH by default. Derive `bin/` from this skill's own
 directory — Claude Code replaces `${CLAUDE_SKILL_DIR}` with the absolute path of
-the directory holding this `SKILL.md`, and `bin/` sits two levels above it. Then
-confirm the two required environment variables:
+the directory holding this `SKILL.md`, and `bin/` sits two levels above it. If
+the harness does not substitute it (Evener), read the active plugin install path
+from the harness's plugin registry. Then confirm the two required environment
+variables:
 
 ```bash
-WIKI_INGEST_BIN="${CLAUDE_SKILL_DIR}/../../bin"
-if [ ! -x "$WIKI_INGEST_BIN/wiki-ingest-run" ]; then
-  # Skill copied out of the plugin, or the substitution did not happen.
-  # Fall back to an install that is already on PATH.
+WIKI_INGEST_BIN="${WIKI_INGEST_BIN:-${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/../../bin}}"
+if [ -z "$WIKI_INGEST_BIN" ] || [ ! -x "$WIKI_INGEST_BIN/wiki-ingest-run" ]; then
+  # Evener does not substitute CLAUDE_SKILL_DIR. Ask each harness's plugin
+  # registry for the active install path of this plugin.
+  WIKI_INGEST_BIN=""
+  for registry in "${XDG_CONFIG_HOME:-$HOME/.config}/evener/plugins/installed_plugins.json" \
+                  "$HOME/.claude/plugins/installed_plugins.json"; do
+    [ -f "$registry" ] || continue
+    candidate="$(python3 - "$registry" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+    entries = data.get("plugins", {}).get("powerups-wiki-ingest@powerups-marketplace", [])
+    if entries:
+        print(entries[0].get("installPath", ""))
+except Exception:
+    pass
+PY
+)"
+    if [ -n "$candidate" ] && [ -x "$candidate/bin/wiki-ingest-run" ]; then
+      WIKI_INGEST_BIN="$candidate/bin"
+      break
+    fi
+  done
+fi
+if [ -z "$WIKI_INGEST_BIN" ] || [ ! -x "$WIKI_INGEST_BIN/wiki-ingest-run" ]; then
+  # Last resort: an install already on PATH.
   WIKI_INGEST_BIN="$(command -v wiki-ingest-run 2>/dev/null)"
   WIKI_INGEST_BIN="${WIKI_INGEST_BIN%/*}"
 fi
 if [ -z "$WIKI_INGEST_BIN" ] || [ ! -x "$WIKI_INGEST_BIN/wiki-ingest-run" ]; then
   echo "wiki-ingest: cannot locate the plugin's bin/ directory." >&2
-  echo "  Looked in ${CLAUDE_SKILL_DIR}/../../bin, then on PATH." >&2
-  echo "  Enable the powerups-wiki-ingest plugin (that puts bin/ on PATH), or" >&2
-  echo "  add its bin/ to PATH by hand, then re-run this block." >&2
+  echo "  Looked in ${CLAUDE_SKILL_DIR}/../../bin, the Evener and Claude plugin registries, then on PATH." >&2
+  echo "  Enable the powerups-wiki-ingest plugin, or add its bin/ to PATH by hand, then re-run this block." >&2
   echo "  STOP HERE — do NOT hand-roll the fetch/worktree/merge work instead." >&2
   exit 1
 fi
